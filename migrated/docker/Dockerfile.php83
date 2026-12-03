@@ -1,0 +1,32 @@
+FROM php:8.3-apache
+
+# Target PHP 8.3 extensions (no ext-mysql, no ext-mcrypt).
+# intl is required by the CakePHP 2 PHP 8 fork (strftime() replacement); git/unzip for Composer VCS installs.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libicu-dev unzip git \
+    && rm -rf /var/lib/apt/lists/* \
+    && docker-php-ext-install pdo pdo_mysql intl \
+    && a2enmod rewrite
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+# Serve CakePHP from /var/www/html/app/webroot and allow .htaccess overrides
+RUN sed -i 's!/var/www/html!/var/www/html/app/webroot!g' /etc/apache2/sites-available/000-default.conf \
+    && printf '<Directory /var/www/html/app/webroot>\n    AllowOverride All\n    Require all granted\n</Directory>\n' \
+       > /etc/apache2/conf-available/cakephp-rewrite.conf \
+    && a2enconf cakephp-rewrite
+
+# DB_HOST, DB_PORT, DB_USER, DB_PASS, DB_NAME are injected at runtime (docker-compose env_file)
+RUN printf 'PassEnv DB_HOST DB_PORT DB_USER DB_PASS DB_NAME\n' > /etc/apache2/conf-available/db-env.conf \
+    && a2enconf db-env
+
+WORKDIR /var/www/html
+
+COPY composer.json ./
+RUN composer install --no-interaction --no-progress --prefer-dist
+
+COPY docker/entrypoint.sh /usr/local/bin/cakephp-entrypoint.sh
+RUN chmod +x /usr/local/bin/cakephp-entrypoint.sh
+
+ENTRYPOINT ["/usr/local/bin/cakephp-entrypoint.sh"]
+CMD ["apache2-foreground"]

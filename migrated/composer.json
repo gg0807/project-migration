@@ -1,0 +1,62 @@
+{
+    "name": "medcare/crm-cakephp-php83",
+    "description": "MedCare Medical CRM migrated from CakePHP 2.10 + PHP 5.6 to PHP 8.3 (CakePHP 2 PHP 8 fork + PDO)",
+    "type": "project",
+    "license": "proprietary",
+    "repositories": [
+        {
+            "type": "vcs",
+            "url": "https://github.com/kamilwylegala/cakephp2-php8"
+        }
+    ],
+    "require": {
+        "php": "^8.3",
+        "ext-intl": "*",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "ext-openssl": "*",
+        "ext-pdo": "*",
+        "ext-pdo_mysql": "*",
+        "cakephp/cakephp": "dev-master as 2.10.24"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^1.11",
+        "phpunit/phpunit": "^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "MedCare\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "MedCare\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "serve": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php -S localhost:8083 -t app/webroot app/webroot/index.php"
+        ],
+        "lint": "php tests/lint.php",
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "test": "phpunit --testdox",
+        "test:unit": "phpunit --testsuite Unit --testdox",
+        "test:integration": "phpunit --testsuite Integration --testdox"
+    },
+    "scripts-descriptions": {
+        "serve": "Run the app on http://localhost:8083 with the PHP built-in server",
+        "lint": "Run php -l on every .php and .ctp file in app/, src/ and tests/",
+        "analyse": "Run PHPStan (level 6) on src/",
+        "test": "Run all PHPUnit suites",
+        "test:unit": "Run unit tests (no database needed)",
+        "test:integration": "Run integration tests against the medcare_php8_XX database from .env"
+    },
+    "config": {
+        "platform": {
+            "php": "8.3.0"
+        },
+        "sort-packages": true,
+        "vendor-dir": "vendor"
+    }
+}
