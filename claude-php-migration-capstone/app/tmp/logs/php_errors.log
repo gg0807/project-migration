@@ -1,0 +1,6 @@
+[15-Oct-2026 16:40:01 Asia/Singapore] PHP Deprecated:  mysql_connect(): The mysql extension is deprecated and will be removed in the future: use mysqli or PDO instead in /var/www/html/app/Lib/LegacyDb.php on line 21
+[15-Oct-2026 16:41:12 Asia/Singapore] PHP Notice:  Undefined index: q in /var/www/html/app/Controller/PatientsController.php on line 33
+[15-Oct-2026 16:41:12 Asia/Singapore] PHP Notice:  Undefined index: status in /var/www/html/app/Controller/PatientsController.php on line 34
+[16-Oct-2026 09:05:33 Asia/Singapore] PHP Fatal error:  Uncaught Error: Call to undefined function mysql_connect() in /var/www/html/app/Lib/LegacyDb.php:21 (Observed during PHP 8.3 smoke test)
+[16-Oct-2026 09:06:04 Asia/Singapore] PHP Fatal error:  Uncaught Error: Call to undefined function each() in /var/www/html/app/Controller/ReportsController.php:55 (Observed during PHP 8.3 smoke test)
+[16-Oct-2026 09:06:18 Asia/Singapore] PHP Fatal error:  Uncaught Error: Call to undefined function create_function() in /var/www/html/app/Controller/ReportsController.php:79 (Observed during PHP 8.3 smoke test)

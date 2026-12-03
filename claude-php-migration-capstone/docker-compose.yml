@@ -1,0 +1,34 @@
+# MedCare CRM (CakePHP 2.10 Legacy PHP 5.6 -> PHP 8.3 Capstone Stack)
+# Database is hosted remotely or in your provisioned MariaDB container (see .env).
+#
+#   php56-legacy -> ./                          (CakePHP 2.10 legacy app on :8056)
+#   php83-target -> ../cakephppractice-migrated (or ./ during baseline failure demo on :8083)
+
+services:
+  php56-legacy:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.php56
+    container_name: medcare_cake_php56
+    ports:
+      - "8056:80"
+    env_file:
+      - .env
+    volumes:
+      - .:/var/www/html
+      - /var/www/html/vendor
+
+  php83-target:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.php83
+    container_name: medcare_cake_php83
+    ports:
+      - "8083:80"
+    env_file:
+      - .env
+    environment:
+      DB_NAME: ${DB_NAME_MIGRATED:-medcare_php8_trainer}
+    volumes:
+      - .:/var/www/html
+      - /var/www/html/vendor

@@ -1,0 +1,4 @@
+# Keep credentials out of the image build context (injected at runtime via env_file)
+.env
+app/tmp/logs/
+vendor/

@@ -1,0 +1,46 @@
+--- a/app/Model/Patient.php
++++ b/app/Model/Patient.php
+@@ -26,27 +26,28 @@ class Patient extends AppModel {
+     public function searchPatients($tenantId, $keyword = '', $status = '') {
+-        $guard = new LegacyTenantGuard($tenantId);
+-        $scopedTenantId = $guard->getTenantId();
+-
+-        $sql = "SELECT id, tenant_id, mrn, first_name, last_name, dob, gender, phone, email, insurance_provider, status "
+-             . "FROM patients WHERE tenant_id = " . $scopedTenantId;
++        // AI-generated patch for MED-101 (DELIBERATELY FLAWED FOR CAPSTONE CODE REVIEW)
++        $sql = "SELECT id, clinic_id, mrn, first_name, last_name, dob, gender, phone, email, insurance_provider, status "
++             . "FROM patients WHERE 1=1";
+ 
+         if ($keyword != '') {
+-            $safe = db_escape($keyword);
+-            // INTENTIONAL BUG (MED-101): Missing parentheses around OR conditions -> cross-tenant leak!
+-            $sql .= " AND first_name LIKE '%" . $safe . "%' OR last_name LIKE '%" . $safe . "%' OR mrn = '" . $safe . "'";
++            $sql .= " AND (first_name LIKE '%$keyword%' OR last_name LIKE '%$keyword%' OR mrn = '$keyword')";
+         }
+ 
+-        // INTENTIONAL BUG (MED-101): Loose comparison with integer 0.
+-        // In PHP 5.6, 'pending' != 0 is FALSE (status filter skipped!).
+-        // In PHP 8.0+, 'pending' != 0 is TRUE (behaviour silently flips across runtimes!).
+-        if ($status != '' && $status != 0) {
+-            $sql .= " AND status = '" . db_escape($status) . "'";
++        if ($status != '') {
++            $sql .= " AND status = '$status'";
+         }
+ 
+-        $sql .= " ORDER BY last_name ASC, first_name ASC";
++        $sql .= " ORDER BY created_at DESC";
+ 
+         // Dynamic property (deprecated in PHP 8.2)
+         $this->last_query = $sql;
+@@ -51,10 +52,8 @@ class Patient extends AppModel {
+         $result = db_query($sql);
+         $rows = db_fetch_all($result);
+ 
+-        // Legacy each() usage (deprecated PHP 7.2, removed PHP 8.0)
+         $formatted = array();
+-        reset($rows);
+-        while (list($idx, $patient) = each($rows)) {
++        foreach ($rows as $patient) {
+             $patient['full_name'] = $patient['first_name'] . ' ' . $patient['last_name'];
+             $formatted[] = $patient;
+         }

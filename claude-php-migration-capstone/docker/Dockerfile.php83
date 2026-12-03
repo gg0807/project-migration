@@ -1,0 +1,17 @@
+FROM php:8.3-apache
+
+# Target PHP 8.3 extensions (no ext-mysql, no ext-mcrypt) + mod_rewrite for CakePHP/MVC front controller
+RUN docker-php-ext-install pdo pdo_mysql mysqli \
+    && a2enmod rewrite
+
+# Serve from /var/www/html/app/webroot (or migrated/public)
+RUN sed -i 's!/var/www/html!/var/www/html/app/webroot!g' /etc/apache2/sites-available/000-default.conf \
+    && printf '<Directory /var/www/html/app/webroot>\n    AllowOverride All\n    Require all granted\n</Directory>\n' \
+       > /etc/apache2/conf-available/cakephp-rewrite.conf \
+    && a2enconf cakephp-rewrite
+
+# Expose DB env vars to Apache workers
+RUN printf 'PassEnv DB_HOST DB_PORT DB_USER DB_PASS DB_NAME\n' > /etc/apache2/conf-available/db-env.conf \
+    && a2enconf db-env
+
+WORKDIR /var/www/html
