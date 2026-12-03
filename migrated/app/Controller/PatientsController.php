@@ -1,14 +1,21 @@
 <?php
 App::uses('AppController', 'Controller');
 
+use MedCare\Repository\PdoPatientRepository;
+use MedCare\Service\PatientSearchService;
+
 /**
  * MedCare CRM - Patients Directory Controller (PHP 8.3)
  *
  * PHP 8.3 changes: request keys read with ?? '' (no "Undefined array key" warnings).
- * Structure is unchanged; extracting the inline stats into a service is a later Strangler-Fig step.
+ * Strangler-Fig (guide Phase 7): search, status filtering and the summary counts moved to
+ * MedCare\Service\PatientSearchService; this controller only handles the request and the view.
+ * Inline patient creation still goes through the Patient model (later wave, see ROADMAPS.md).
  */
 class PatientsController extends AppController {
     public $uses = array('Patient');
+
+    private ?PatientSearchService $patientSearch = null;
 
     public function index() {
         if ($this->requireLogin() !== true) {
@@ -31,19 +38,31 @@ class PatientsController extends AppController {
         $keyword = (string) ($this->request->query['q'] ?? '');
         $status  = (string) ($this->request->query['status'] ?? '');
 
-        $patients = $this->Patient->searchPatients($tenantId, $keyword, $status);
-
-        // Inline stats calculation (unchanged)
-        $activeCount  = 0;
-        $pendingCount = 0;
-        foreach ($patients as $p) {
-            if ($p['status'] == 'active') {
-                $activeCount++;
-            } elseif ($p['status'] == 'pending') {
-                $pendingCount++;
-            }
+        try {
+            $result = $this->patientSearchService()->search($tenantId, $keyword, $status);
+        } catch (PDOException $e) {
+            // Details go to the PHP error log only; never show DB errors in the browser.
+            error_log('[DB ERROR] Patient search failed: ' . $e->getMessage());
+            $result  = array('patients' => array(), 'total' => 0, 'active_count' => 0, 'pending_count' => 0);
+            $message = 'Error: patient search is temporarily unavailable.';
         }
 
-        $this->set(compact('tenantId', 'message', 'keyword', 'status', 'patients', 'activeCount', 'pendingCount'));
+        $this->set(array(
+            'tenantId'     => $tenantId,
+            'message'      => $message,
+            'keyword'      => $keyword,
+            'status'       => $status,
+            'result'       => $result,
+            'patients'     => $result['patients'],
+            'activeCount'  => $result['active_count'],
+            'pendingCount' => $result['pending_count'],
+        ));
+    }
+
+    /**
+     * Built on the shared LegacyDb PDO connection; protected so it is not routable as an action.
+     */
+    protected function patientSearchService(): PatientSearchService {
+        return $this->patientSearch ??= new PatientSearchService(new PdoPatientRepository(db_connection()));
     }
 }

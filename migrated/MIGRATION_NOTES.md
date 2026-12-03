@@ -75,13 +75,15 @@ On PHP 5.6, `mcrypt_encrypt()` rejects the 23-byte `LEGACY_CRYPTO_KEY` and retur
 | MED-101 tenant leak + `pending` filter | **Fixed** | `app/Model/Patient.php` | `tests/Integration/Med101AcceptanceTest.php` |
 | MED-102 cross-tenant `POST /appointments` | **Fixed** (security bug) | `app/Model/Appointment.php::scheduleForTenant()` | `tests/Integration/AppointmentSchedulingTest.php` |
 | MED-102 summary bar + follow-up filter | Not built (change request; out of scope by decision) | — | — |
-| MED-103 orphaned payment (transaction) | **Fixed** | `app/Model/Invoice.php::recordPayment()` | `InvoicePaymentTest` (FK + simulated failure rollback) |
+| MED-103 orphaned payment (transaction) | **Fixed** | `src/Service/BillingService.php::recordPayment()` (was `app/Model/Invoice.php`) | `InvoicePaymentTest` (FK + simulated failure rollback) |
 | MED-103 negative / overpayment, audit log | **Fixed** | `app/Model/Invoice.php::recordPayment()` | `InvoicePaymentTest` (0, -50, abc, 17.71, 999, paid invoice) |
 | MED-103 GST order / negative total | **Fixed** (decision: tax after insurance) | `app/Lib/LegacyHelpers.php::calculate_invoice_total()` | `LegacyHelpersTest` (4 seed invoices + floor) |
 | MED-103 raw card in log | **Fixed** | `app/Lib/LegacyHelpers.php::log_crm_event()` | `LegacyHelpersTest`, `InvoicePaymentTest` |
 | MED-104 PHP 8.3 fatals, void, sort, CSV | **Fixed** | `app/Controller/ReportsController.php`, `render_report_csv()` | `LegacyHelpersTest` (CSV) + smoke test |
 | MED-105 capstone bug list | **Fixed** (via the rows above) | — | — |
-| MED-105 Strangler-Fig service extraction | Not done (structural refactor; out of scope by decision) | — | — |
+| MED-105 Strangler-Fig extraction: patients (guide Phase 7) | **Done** | `src/Repository/PatientRepositoryInterface.php`, `src/Repository/PdoPatientRepository.php`, `src/Service/PatientSearchService.php`; `PatientsController` delegates to the service; `Patient` model is now a facade over the repository | `tests/Unit/PatientSearchServiceTest.php`, `tests/Integration/PdoPatientRepositoryTest.php`, `Med101AcceptanceTest` (via the facade) |
+| MED-105 Strangler-Fig extraction: billing (guide Phase 8) | **Done** | `src/Service/BillingService.php` (listInvoices, transactional recordPayment); `BillingController` delegates to it; `Invoice` model is now a facade that keeps its `['error' => ...]` contract | `tests/Unit/BillingServiceTest.php`, `tests/Integration/BillingServiceTest.php`, `tests/Integration/PdoBehaviourTest.php`, `InvoicePaymentTest` (via the facade) |
+| MED-105 Strangler-Fig extraction: reports (guide Phase 11) | **Done** | `src/Repository/ReportRepositoryInterface.php`, `src/Repository/PdoReportRepository.php`, `src/Service/RevenueReportService.php` (buildDoctorSummary, renderCsv); `ReportsController` delegates to it; `render_report_csv()` / `csv_safe_cell()` delegate to the service | `tests/Unit/RevenueReportServiceTest.php`, `tests/Integration/CapstoneWorkflowTest.php`, `LegacyHelpersTest` (CSV via the delegates) |
 
 ### Remaining open questions
 | # | Item | Evidence |
@@ -90,7 +92,8 @@ On PHP 5.6, `mcrypt_encrypt()` rejects the 23-byte `LEGACY_CRYPTO_KEY` and retur
 | Q2 | **`sql_mode`** kept at legacy `NO_ENGINE_SUBSTITUTION` (non-strict) for parity | `src/Database/ConnectionFactory.php`; move to strict mode in the DB workstream |
 | Q3 | **MED-104 date range** with `from > to` returns an empty report; is that intended? | `app/Controller/ReportsController.php` |
 | Q4 | **MED-102 open questions** (doctors see only their own appointments? exclude cancelled/no_show from fees?) | Needed before building the summary bar |
-| Q5 | **Next stage (Strangler-Fig)**: extract `PatientSearchService`, `BillingService`, `RevenueReportService` into `src/` | Guide phases 7, 8 and 11 |
+| Q5 | **Strangler-Fig extraction done** for patients, billing and reports (`src/Service`, `src/Repository`). Remaining legacy code: appointments, inline patient creation validation, CakePHP 2 shell (see `ROADMAPS.md`) | Guide phases 7, 8, 11 |
+| Q6 | **Patient search keyword is now trimmed** (`PatientSearchService::search()`, as the guide's Phase 7 specifies): `?q=%20Chua%20` now finds Daniel Chua; on legacy it found nothing. Confirm this is wanted. | `src/Service/PatientSearchService.php` |
 
 ---
 

@@ -1,15 +1,20 @@
 <?php
 App::uses('AppController', 'Controller');
 
+use MedCare\Service\BillingService;
+
 /**
  * MedCare CRM - Billing & Invoices Controller (PHP 8.3)
  *
  * PHP 8.3 changes: request keys read with ?? '' / ?? 0. calculate_invoice_total() is called with
  * the same argument order (MED-103: GST is now applied after insurance - see LegacyHelpers.php).
- * recordPayment() validates the amount and writes the audit trail (MED-103); the client IP is passed in.
+ * Strangler-Fig (guide Phase 8): invoice listing and payment recording are delegated to
+ * MedCare\Service\BillingService (transaction, MED-103 rules, audit trail, PCI-safe logging).
  */
 class BillingController extends AppController {
-    public $uses = array('Invoice');
+    public $uses = array();
+
+    private ?BillingService $billing = null;
 
     public function index() {
         if ($this->requireLogin() !== true) {
@@ -22,19 +27,23 @@ class BillingController extends AppController {
         $action   = $data['action'] ?? '';
 
         if ($this->request->is('post') && $action === 'record_payment') {
-            $res = $this->Invoice->recordPayment(
-                $tenantId,
-                $data['invoice_id'] ?? 0,
-                $data['amount'] ?? 0,
-                $data['payment_method'] ?? '',
-                $this->currentUserId(),
-                $data['card_number'] ?? '',
-                $this->request->clientIp()
-            );
-            if (isset($res['error'])) {
-                $notice = 'Payment error: ' . $res['error'];
-            } else {
+            try {
+                $res = $this->billingService()->recordPayment(
+                    $tenantId,
+                    (int) ($data['invoice_id'] ?? 0),
+                    (float) ($data['amount'] ?? 0),
+                    (string) ($data['payment_method'] ?? ''),
+                    $this->currentUserId(),
+                    (string) ($data['card_number'] ?? ''),
+                    $this->request->clientIp()
+                );
                 $notice = 'Payment recorded (' . $res['reference_no'] . '). New status: ' . $res['status'];
+            } catch (InvalidArgumentException $e) {
+                $notice = 'Payment error: ' . $e->getMessage();
+            } catch (PDOException $e) {
+                // Rolled back by the service. Details go to the PHP error log only, never to the browser.
+                error_log('[DB ERROR] recordPayment rolled back: ' . $e->getMessage());
+                $notice = 'Payment error: Failed to record payment';
             }
         }
 
@@ -48,9 +57,22 @@ class BillingController extends AppController {
                     . ' (Tax: $' . number_format($calc['tax_amount'], 2) . ')';
         }
 
-        $status   = isset($this->request->query['status']) ? (string) $this->request->query['status'] : null;
-        $invoices = $this->Invoice->listInvoices($tenantId, $status);
+        $status = isset($this->request->query['status']) ? (string) $this->request->query['status'] : null;
+        try {
+            $invoices = $this->billingService()->listInvoices($tenantId, $status);
+        } catch (PDOException $e) {
+            error_log('[DB ERROR] listInvoices failed: ' . $e->getMessage());
+            $invoices = array();
+            $notice   = $notice !== '' ? $notice : 'Error: invoices are temporarily unavailable.';
+        }
 
         $this->set(compact('tenantId', 'notice', 'status', 'invoices'));
+    }
+
+    /**
+     * Built on the shared LegacyDb PDO connection; protected so it is not routable as an action.
+     */
+    protected function billingService(): BillingService {
+        return $this->billing ??= new BillingService(db_connection(), log_crm_event(...));
     }
 }

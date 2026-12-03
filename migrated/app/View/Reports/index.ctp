@@ -14,9 +14,13 @@
     <a href="<?php echo $this->Html->url('/reports'); ?>?from=<?php echo urlencode((string) $from); ?>&amp;to=<?php echo urlencode((string) $to); ?>&amp;export=csv">Export CSV</a>
 </form>
 
+<?php if ($error !== ''): ?>
+    <p><strong><?php echo htmlspecialchars($error); ?></strong></p>
+<?php endif; ?>
+
 <p>Total Billed: <strong>$<?php echo number_format($grandTotal, 2); ?></strong> |
    Total Collected: <strong>$<?php echo number_format($collectedTotal, 2); ?></strong> |
-   Outstanding: <strong>$<?php echo number_format($grandTotal - $collectedTotal, 2); ?></strong></p>
+   Outstanding: <strong>$<?php echo number_format($outstandingTotal, 2); ?></strong></p>
 
 <table border="1" cellpadding="6">
     <tr>

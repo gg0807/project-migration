@@ -88,38 +88,25 @@ function calculate_invoice_total($discount_percent, $subtotal, $insurance_covera
 /**
  * MED-104: neutralise CSV formula injection (OWASP). A cell starting with = + - @ TAB or CR would be
  * evaluated as a formula by spreadsheet tools, so it is prefixed with a single quote.
+ *
+ * Strangler-Fig (guide Phase 11): delegates to MedCare\Service\RevenueReportService::csvSafeCell().
  */
 function csv_safe_cell($value)
 {
-    $value = (string) $value;
-    if ($value !== '' && in_array($value[0], array('=', '+', '-', '@', "\t", "\r"), true)) {
-        return "'" . $value;
-    }
-    return $value;
+    return \MedCare\Service\RevenueReportService::csvSafeCell((string) $value);
 }
 
 /**
  * MED-104: render the doctor revenue summary as RFC 4180 CSV (CRLF line endings, quotes only where
  * needed, embedded quotes doubled). Columns: Doctor, Billed, Collected, Invoices ("; "-separated).
  *
+ * Strangler-Fig (guide Phase 11): delegates to MedCare\Service\RevenueReportService::renderCsv().
+ *
  * @param array<int, array{doctor: string, billed: float|int, collected: float|int, invoices: array<int, string>}> $doctorList
  */
 function render_report_csv(array $doctorList)
 {
-    $handle = fopen('php://temp', 'r+');
-    fputcsv($handle, array('Doctor', 'Billed', 'Collected', 'Invoices'), ',', '"', '', "\r\n");
-    foreach ($doctorList as $item) {
-        fputcsv($handle, array(
-            csv_safe_cell($item['doctor']),
-            sprintf('%.2f', $item['billed']),
-            sprintf('%.2f', $item['collected']),
-            csv_safe_cell(implode('; ', $item['invoices'])),
-        ), ',', '"', '', "\r\n");
-    }
-    rewind($handle);
-    $csv = (string) stream_get_contents($handle);
-    fclose($handle);
-    return $csv;
+    return \MedCare\Service\RevenueReportService::renderCsv($doctorList);
 }
 
 /**

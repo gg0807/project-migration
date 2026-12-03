@@ -1,6 +1,9 @@
 <?php
 App::uses('AppController', 'Controller');
 
+use MedCare\Repository\PdoReportRepository;
+use MedCare\Service\RevenueReportService;
+
 /**
  * MedCare CRM - Clinic Revenue & Doctor Utilization Report Controller (PHP 8.3)
  *
@@ -11,12 +14,16 @@ App::uses('AppController', 'Controller');
  *  4. 'continue' inside switch -> 'continue 2' (void invoices are still skipped)
  *  5. implode($array, '; ') -> implode('; ', $array)
  *  6. query keys 'from' / 'to' read with ?? ''
- *  7. CSV export rendered by render_report_csv() (RFC 4180, CRLF, formula cells neutralised)
+ *  7. CSV export rendered as RFC 4180, CRLF, formula cells neutralised
  *
- * The service extraction (RevenueReportService, MED-105) is a later Strangler-Fig step.
+ * Strangler-Fig (guide Phase 11, MED-105): the query, the per-doctor aggregation and the CSV
+ * export moved to MedCare\Service\RevenueReportService + MedCare\Repository\PdoReportRepository;
+ * this controller only reads the request and chooses HTML or CSV.
  */
 class ReportsController extends AppController {
-    public $uses = array('Invoice');
+    public $uses = array();
+
+    private ?RevenueReportService $revenueReports = null;
 
     public function index() {
         if ($this->requireLogin() !== true) {
@@ -24,69 +31,52 @@ class ReportsController extends AppController {
         }
 
         $tenantId = $this->currentTenantId();
+        $from     = (string) ($this->request->query['from'] ?? '');
+        $to       = (string) ($this->request->query['to'] ?? '');
+        $isCsv    = ($this->request->query['export'] ?? '') === 'csv';
+        $error    = '';
 
-        $from = (string) ($this->request->query['from'] ?? '');
-        $to   = (string) ($this->request->query['to'] ?? '');
-
-        $where  = "i.tenant_id = :tenant_id";
-        $params = array(':tenant_id' => $tenantId);
-        if ($from !== '' && $to !== '') {
-            $where .= " AND i.issued_date BETWEEN :from AND :to";
-            $params[':from'] = $from;
-            $params[':to']   = $to;
+        try {
+            $report = $this->revenueReportService()->buildDoctorSummary($tenantId, $from, $to);
+        } catch (PDOException $e) {
+            // Details go to the PHP error log only; never show DB errors in the browser.
+            error_log('[DB ERROR] Revenue report failed: ' . $e->getMessage());
+            $report = array('doctors' => array(), 'grand_total' => 0.0, 'collected_total' => 0.0, 'outstanding_total' => 0.0);
+            $error  = 'Error: the revenue report is temporarily unavailable.';
         }
 
-        $sql = "SELECT i.invoice_no, i.status, i.total_due, i.amount_paid, i.issued_date, "
-             . "p.mrn, p.first_name, p.last_name, u.full_name AS doctor_name "
-             . "FROM invoices i "
-             . "JOIN patients p ON p.id = i.patient_id "
-             . "LEFT JOIN appointments a ON a.id = i.appointment_id "
-             . "LEFT JOIN users u ON u.id = a.doctor_id "
-             . "WHERE $where "
-             . "ORDER BY i.issued_date DESC";
-
-        $rows = db_fetch_all(db_query($sql, $params));
-
-        $summaryByDoctor = array();
-        $grandTotal      = 0;
-        $collectedTotal  = 0;
-
-        foreach ($rows as $row) {
-            switch ($row['status']) {
-                case 'void':
-                    // Skip voided invoices (legacy 'continue' acted as 'break' here: same result)
-                    continue 2;
-                case 'paid':
-                case 'partial':
-                case 'unpaid':
-                    $doc = !empty($row['doctor_name']) ? $row['doctor_name'] : 'Unassigned';
-                    if (!isset($summaryByDoctor[$doc])) {
-                        $summaryByDoctor[$doc] = array('doctor' => $doc, 'billed' => 0, 'collected' => 0, 'invoices' => array());
-                    }
-                    $summaryByDoctor[$doc]['billed']     += (float) $row['total_due'];
-                    $summaryByDoctor[$doc]['collected']  += (float) $row['amount_paid'];
-                    $summaryByDoctor[$doc]['invoices'][]  = $row['invoice_no'];
-                    $grandTotal     += (float) $row['total_due'];
-                    $collectedTotal += (float) $row['amount_paid'];
-                    break;
-            }
-        }
-
-        // Doctors sorted by billed revenue, descending
-        $doctorList = array_values($summaryByDoctor);
-        if (count($doctorList) > 1) {
-            usort($doctorList, fn (array $a, array $b): int => $b['billed'] <=> $a['billed']);
-        }
-
-        // Optional CSV export (MED-104: RFC 4180 via fputcsv + formula-injection guard)
-        if (($this->request->query['export'] ?? '') === 'csv') {
+        // Optional CSV export (MED-104: RFC 4180 + formula-injection guard)
+        if ($isCsv) {
             $this->autoRender = false;
+            if ($error !== '') {
+                // Never hand Finance an empty CSV that looks like a real "no revenue" export.
+                $this->response->statusCode(503);
+                $this->response->type('text/plain');
+                $this->response->body($error);
+                return $this->response;
+            }
             $this->response->type('text/csv');
             $this->response->header('Content-Disposition', 'attachment; filename="clinic_report.csv"');
-            $this->response->body(render_report_csv($doctorList));
+            $this->response->body(RevenueReportService::renderCsv($report['doctors']));
             return $this->response;
         }
 
-        $this->set(compact('tenantId', 'from', 'to', 'grandTotal', 'collectedTotal', 'doctorList'));
+        $this->set(array(
+            'tenantId'         => $tenantId,
+            'from'             => $from,
+            'to'               => $to,
+            'error'            => $error,
+            'grandTotal'       => $report['grand_total'],
+            'collectedTotal'   => $report['collected_total'],
+            'outstandingTotal' => $report['outstanding_total'],
+            'doctorList'       => $report['doctors'],
+        ));
+    }
+
+    /**
+     * Built on the shared LegacyDb PDO connection; protected so it is not routable as an action.
+     */
+    protected function revenueReportService(): RevenueReportService {
+        return $this->revenueReports ??= new RevenueReportService(new PdoReportRepository(db_connection()));
     }
 }
